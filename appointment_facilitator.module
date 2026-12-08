@@ -2233,6 +2233,17 @@ function _appointment_facilitator_build_related_tools(TermInterface $term): arra
     return [];
   }
 
+  // Show each tool in the page's language (title and summary) when that
+  // translation exists and this visitor may see it. An unpublished Spanish
+  // draft falls back to English instead of hiding the card.
+  $entity_repository = \Drupal::service('entity.repository');
+  foreach ($tools as $nid => $tool) {
+    $translated = $entity_repository->getTranslationFromContext($tool);
+    if ($translated !== $tool && $translated->access('view')) {
+      $tools[$nid] = $translated;
+    }
+  }
+
   // Required tools first: they are what the badge actually gates. A tool
   // that lists the badge only under Optional Badges can be used without it,
   // and the card has to say so (staff, 2026-10-06: members read every badge
