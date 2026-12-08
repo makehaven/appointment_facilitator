@@ -229,6 +229,50 @@ class BadgeScheduleTimeBlockCoverageTest extends KernelTestBase {
   }
 
   /**
+   * A station names only the facilitators its "Book a time" QR code shows.
+   *
+   * JR 12-08: the station listed every badge issuer, so it named people who
+   * weren't on the schedule. An issuer without the facilitator role, or a
+   * facilitator with no posted time in the next two weeks, is not on the
+   * schedule and must not be named.
+   */
+  public function testScheduledMatchesTheToolSchedule(): void {
+    $now = \Drupal::time()->getRequestTime();
+    $slot_ts = (new \DateTimeImmutable('@' . $now))
+      ->setTimezone(new \DateTimeZone('UTC'))
+      ->modify('+2 days')
+      ->setTime(15, 0)
+      ->getTimestamp();
+    $make = function (string $name, bool $facilitator, array $hours) {
+      $user = User::create(['name' => $name, 'mail' => "$name@example.com", 'status' => 1]);
+      if ($facilitator) {
+        $user->addRole('facilitator');
+      }
+      $user->save();
+      Profile::create([
+        'type' => 'coordinator',
+        'uid' => $user->id(),
+        'status' => 1,
+        'field_coordinator_hours' => $hours,
+      ])->save();
+      return $user;
+    };
+    $hours = [['value' => $slot_ts, 'end_value' => $slot_ts + 3600, 'duration' => 60]];
+    $on_schedule = $make('on_schedule', TRUE, $hours);
+    $no_hours = $make('no_hours', TRUE, []);
+    $badger_only = $make('badger_only', FALSE, $hours);
+    $term = Term::create([
+      'vid' => 'badges',
+      'name' => 'Laser Badge',
+      'field_badge_issuer' => [$badger_only->id(), $no_hours->id(), $on_schedule->id()],
+    ]);
+    $term->save();
+
+    $scheduled = $this->container->get('appointment_facilitator.tool_helpers')->scheduledForBadges([$term]);
+    $this->assertSame([(int) $on_schedule->id()], array_keys($scheduled));
+  }
+
+  /**
    * Collects the query options of every slot link in a schedule build.
    */
   private function collectSlotQueries(array $element): array {

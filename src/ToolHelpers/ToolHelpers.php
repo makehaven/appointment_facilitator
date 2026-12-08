@@ -2,6 +2,7 @@
 
 namespace Drupal\appointment_facilitator\ToolHelpers;
 
+use Drupal\appointment_facilitator\Controller\BadgeNextStepsController;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
@@ -106,6 +107,55 @@ class ToolHelpers {
       }
     }
     return $this->activeOnly(array_values(array_unique(array_filter($uids))));
+  }
+
+  /**
+   * Facilitators on the tool page's schedule, soonest first.
+   *
+   * The same people the "Book a facilitator" dialog lists, so a station's
+   * "Who can help" names match the schedule its QR code opens (JR 12-08: the
+   * station listed every badge issuer, including people with no posted
+   * times). Empty while the tool is offline, as the dialog is.
+   *
+   * @return \Drupal\user\UserInterface[]
+   *   Accounts keyed by uid.
+   */
+  public function scheduled(NodeInterface $tool): array {
+    return $this->scheduledForBadges(array_values($this->badges($tool)));
+  }
+
+  /**
+   * Facilitators with a bookable time for any of these badges, soonest first.
+   *
+   * @param \Drupal\taxonomy\TermInterface[] $terms
+   *   Badge terms.
+   *
+   * @return \Drupal\user\UserInterface[]
+   *   Accounts keyed by uid.
+   */
+  public function scheduledForBadges(array $terms): array {
+    if (!$terms) {
+      return [];
+    }
+    try {
+      $controller = \Drupal::classResolver()->getInstanceFromDefinition(BadgeNextStepsController::class);
+    }
+    catch (\Throwable) {
+      return [];
+    }
+    foreach ($terms as $term) {
+      if ($controller->isBadgeToolOffline($term)) {
+        return [];
+      }
+    }
+    $people = [];
+    foreach ($controller->getFacilitatorsForTerms($terms) as $entry) {
+      $account = $entry['user'] ?? NULL;
+      if ($account instanceof UserInterface && $account->isActive()) {
+        $people[(int) $account->id()] = $account;
+      }
+    }
+    return $people;
   }
 
   /**
