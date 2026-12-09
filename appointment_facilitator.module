@@ -6277,7 +6277,10 @@ function _appointment_facilitator_should_hold_tools_for_appointment(NodeInterfac
     return FALSE;
   }
   if ($appointment->hasField('field_appointment_status') && !$appointment->get('field_appointment_status')->isEmpty()) {
-    if ((string) $appointment->get('field_appointment_status')->value === 'canceled') {
+    // An on-request appointment nobody has agreed to yet ('requested'), or one
+    // that was turned down ('declined'), holds no tools. Its reservation is
+    // made when it becomes 'scheduled'.
+    if (in_array((string) $appointment->get('field_appointment_status')->value, ['canceled', 'requested', 'declined'], TRUE)) {
       return FALSE;
     }
   }
@@ -6286,6 +6289,80 @@ function _appointment_facilitator_should_hold_tools_for_appointment(NodeInterfac
   }
 
   return TRUE;
+}
+
+/**
+ * Lists the reservations that block this appointment's tools at its time.
+ *
+ * An on-request appointment reserves its tools only once it is accepted, so
+ * someone else can book the tool while the request is open. The request,
+ * counter-proposal and accept steps call this before going ahead. Only the
+ * tools the sync would reserve are checked (badges that map to exactly one
+ * tool), and the appointment's own reservations are ignored.
+ *
+ * @param \Drupal\node\NodeInterface $appointment
+ *   The appointment. It may be unsaved.
+ * @param int|null $start_ts
+ *   Unix timestamp to check from, instead of the appointment's own start.
+ * @param int|null $end_ts
+ *   Unix timestamp to check to, instead of the appointment's own end.
+ *
+ * @return string[]
+ *   One sanitized HTML message per blocking reservation; empty when the tools
+ *   are free or nothing can be checked.
+ */
+function appointment_facilitator_tool_conflicts(NodeInterface $appointment, ?int $start_ts = NULL, ?int $end_ts = NULL): array {
+  if ($appointment->bundle() !== 'appointment' || !\Drupal::hasService('makerspace_reservations.conflict_checker')) {
+    return [];
+  }
+  if (!$appointment->hasField('field_appointment_purpose') || (string) $appointment->get('field_appointment_purpose')->value !== 'checkout') {
+    return [];
+  }
+  if (!$appointment->hasField('field_appointment_badges') || $appointment->get('field_appointment_badges')->isEmpty()) {
+    return [];
+  }
+
+  if ($start_ts === NULL || $end_ts === NULL) {
+    $time_range = _appointment_facilitator_extract_reservation_time_range($appointment);
+    if (!$time_range) {
+      return [];
+    }
+    $start_ts = strtotime($time_range['value'] . ' UTC') ?: NULL;
+    $end_ts = strtotime($time_range['end_value'] . ' UTC') ?: NULL;
+  }
+  if (!$start_ts || !$end_ts || $end_ts <= $start_ts) {
+    return [];
+  }
+
+  // A saved appointment may already hold reservations of its own.
+  $own_reservations = [];
+  if ($appointment->id() !== NULL && _appointment_facilitator_can_sync_tool_reservations($appointment)) {
+    foreach (_appointment_facilitator_load_linked_reservations($appointment) as $reservation) {
+      $own_reservations[(int) ($reservation->get('field_reservation_asset')->target_id ?? 0)] = (int) $reservation->id();
+    }
+  }
+
+  /** @var \Drupal\makerspace_reservations\ReservationConflictChecker $checker */
+  $checker = \Drupal::service('makerspace_reservations.conflict_checker');
+  $messages = [];
+  foreach (_appointment_facilitator_resolve_reservation_asset_ids($appointment) as $asset_id) {
+    $result = $checker->checkConflicts($asset_id, $start_ts, $end_ts, $own_reservations[$asset_id] ?? NULL);
+    $asset = \Drupal::entityTypeManager()->getStorage('node')->load($asset_id);
+    $asset_label = $asset ? (string) $asset->label() : 'the required tool';
+    $blocking = [
+      'direct' => $result->getDirectConflicts(),
+      'ancestor' => $result->getAncestorConflicts(),
+    ];
+    foreach ($blocking as $type => $conflicts) {
+      foreach ($conflicts as $conflict) {
+        if (!$conflict->isInformational()) {
+          $messages[$conflict->reservationNid] = $checker->formatConflictMessage($conflict, $type, $asset_label);
+        }
+      }
+    }
+  }
+
+  return array_values($messages);
 }
 
 /**
