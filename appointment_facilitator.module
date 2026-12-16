@@ -679,7 +679,7 @@ function _appointment_facilitator_tool_facilitators_panel(NodeInterface $tool): 
  * Builds the "Who can help" panel on a tool page.
  *
  * Track ask_the_right_people_20261109. Members only: the people listed on the
- * tool (field_tool_helpers), else the people who sign off its badge; the
+ * tool (field_tool_helpers), else the facilitators who sign off its badge; the
  * tool's Slack channel (else its area's); a button that opens the tool chat,
  * whose "Ask a person" posts in that channel and tags up to three of them
  * (pilot channels); and, for members with the
@@ -714,7 +714,7 @@ function _appointment_facilitator_tool_helpers_panel(NodeInterface $tool): array
   }
   $issuers = [];
   if (!$listed) {
-    $issuer_uids = array_slice($helpers->issuerUids($tool), 0, 4);
+    $issuer_uids = array_slice($helpers->askableIssuerUids($tool), 0, 4);
     $issuers = $issuer_uids ? \Drupal::entityTypeManager()->getStorage('user')->loadMultiple($issuer_uids) : [];
   }
   $channel = $helpers->channel($tool);

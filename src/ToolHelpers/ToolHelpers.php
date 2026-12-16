@@ -110,6 +110,28 @@ class ToolHelpers {
   }
 
   /**
+   * Badge sign-off people members may be sent to with a question.
+   *
+   * Only current facilitators and staff: a badge keeps its sign-off people
+   * after they stop facilitating, and they never agreed to take questions
+   * (Kate 2026-12-15). Anyone else is named only when listed on the tool,
+   * by staff or by their own "I can answer questions".
+   *
+   * @return int[]
+   *   User ids.
+   */
+  public function askableIssuerUids(NodeInterface $tool): array {
+    $uids = $this->issuerUids($tool);
+    if (!$uids) {
+      return [];
+    }
+    $accounts = $this->entityTypeManager->getStorage('user')->loadMultiple($uids);
+    return array_values(array_filter($uids, fn(int $uid): bool =>
+      ($accounts[$uid] ?? NULL) instanceof UserInterface
+      && ($accounts[$uid]->hasRole('facilitator') || $this->isStaff($accounts[$uid]))));
+  }
+
+  /**
    * Facilitators on the tool page's schedule, soonest first.
    *
    * The same people the "Book a facilitator" dialog lists, so a station's
@@ -441,7 +463,7 @@ class ToolHelpers {
    */
   public function whoToTag(NodeInterface $tool, int $askerUid): array {
     $listed = array_keys($this->listed($tool));
-    $issuers = $this->issuerUids($tool);
+    $issuers = $this->askableIssuerUids($tool);
     $slack = $this->slackIds(array_merge($listed, $issuers));
     $taggable = static fn(array $uids): array => array_values(array_filter($uids, static fn(int $uid): bool => isset($slack[$uid])));
 
